@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Trading Journal V2</title>
+
+<style>
+body{background:#0f172a;color:#e2e8f0;font-family:Arial;padding:20px;}
+h1{text-align:center;color:#38bdf8;}
+button{padding:6px 10px;cursor:pointer;border:none;border-radius:4px;margin:2px;}
+.add-btn{background:#22c55e;color:black;font-weight:bold;}
+
+table{width:100%;border-collapse:collapse;margin-top:15px;}
+th,td{border:1px solid #1e293b;padding:6px;text-align:center;}
+th{background:#1e293b;}
+
+select,input,textarea{
+  width:100%;
+  background:#020617;
+  color:#e2e8f0;
+  border:1px solid #334155;
+  padding:4px;
+}
+
+textarea{resize:vertical;}
+.lock{background:#475569;color:white;}
+.del{background:#ef4444;color:white;}
+#stats{text-align:center;margin-top:10px;font-weight:bold;color:#facc15;}
+
+/* Locked styling */
+.locked{background:#0b2a33 !important;color:#e6f7ff !important;}
+.locked input,.locked select,.locked textarea{
+  color:#e6f7ff !important;
+  background:#123845 !important;
+  border-color:#1f5563 !important;
+}
+.locked .lock{background:#0891b2 !important;}
+
+/* Profit/Loss coloring */
+.profit{color:#22c55e !important;font-weight:bold;}
+.loss{color:#ef4444 !important;font-weight:bold;}
+.neutral{color:#e2e8f0;}
+
+/* Review hover popup */
+.review-wrap{position:relative;}
+.review-wrap:hover::after{
+  content: attr(data-fulltext);
+  position:absolute;
+  left:50%;
+  bottom:110%;
+  transform:translateX(-50%);
+  background:#0b2a33;
+  color:#e6f7ff;
+  border:1px solid #1f5563;
+  padding:10px;
+  width:280px;
+  white-space:pre-wrap;
+  border-radius:6px;
+  z-index:1000;
+  font-size:13px;
+  box-shadow:0 0 10px rgba(0,0,0,0.5);
+}
+</style>
+</head>
+
+<body>
+
+<h1>Trading Journal V2</h1>
+
+<div style="text-align:center;">
+  <button class="add-btn" onclick="addTrade()">➕ New Trade</button>
+  <button onclick="showLoss()">Total Loss</button>
+  <button onclick="showNet()">Net Profit</button>
+  <button onclick="showFees()">Total Fees</button>
+  <button onclick="showStats()">📊 Stats</button>
+</div>
+
+<div id="stats"></div>
+
+<table>
+<thead>
+<tr>
+<th>#</th><th>Date</th><th>Time</th><th>Side</th><th>Setup</th>
+<th>Size</th><th>Entry</th><th>SL Price</th><th>SL Loss ($)</th>
+<th>SL Hit?</th><th>Result ($)</th><th>Review</th><th>🔒</th><th>🗑</th>
+</tr>
+</thead>
+<tbody id="journal"></tbody>
+</table>
+
+<script>
+let trades = JSON.parse(localStorage.getItem("journalV2")) || [];
+
+function now(){
+  let d=new Date();
+  return {date:d.toLocaleDateString(), time:d.toLocaleTimeString()};
+}
+
+function num(v){ return parseFloat(v)||0; }
+function calcSL(entry, sl, size){ return Math.abs(num(entry)-num(sl))*(num(size)/1000); }
+function calcFee(size){ return num(size)/10; }
+
+function addTrade(){
+  let t=now();
+  trades.push({
+    date:t.date,time:t.time,side:"LONG",setup:"Buyers Top",
+    size:"",entry:"",sl:"",slHit:"NO",result:"",review:"",locked:false
+  });
+  save();
+}
+
+function deleteTrade(i){
+  if(trades[i].locked){alert("Unlock trade to delete.");return;}
+  if(confirm("Delete this trade?")){trades.splice(i,1);save();}
+}
+
+function save(){
+  localStorage.setItem("journalV2", JSON.stringify(trades));
+  render();
+}
+
+function updateSLHit(i){
+  let t=trades[i];
+  if(t.slHit==="YES"){
+    let loss=calcSL(t.entry,t.sl,t.size);
+    t.result=(-loss).toFixed(2);
+  }else{ t.result=""; }
+  save();
+}
+
+/* ===== STATS ===== */
+
+function showLoss(){
+  let loss=0;
+  trades.forEach(t=>{ if(t.slHit==="YES") loss+=Math.abs(num(t.result)); });
+  stats("Total Loss: $"+loss.toFixed(2));
+}
+
+function showNet(){
+  let wins=0,losses=0,fees=0;
+  trades.forEach(t=>{
+    if(t.slHit==="NO") wins+=num(t.result);
+    if(t.slHit==="YES") losses+=Math.abs(num(t.result));
+    fees+=calcFee(t.size);
+  });
+  let net=wins-losses-fees;
+  stats("Net Profit: $"+net.toFixed(2));
+}
+
+function showFees(){
+  let total=0;
+  trades.forEach(t=> total+=calcFee(t.size));
+  stats("Total Fees Paid: $"+total.toFixed(2));
+}
+
+function showStats(){
+  let wins=0,losses=0,fees=0;
+  trades.forEach(t=>{
+    if(t.slHit==="NO") wins+=num(t.result);
+    if(t.slHit==="YES") losses+=Math.abs(num(t.result));
+    fees+=calcFee(t.size);
+  });
+  let net=wins-losses-fees;
+  stats("Wins: $"+wins.toFixed(2)+" | Losses: $"+losses.toFixed(2)+" | Fees: $"+fees.toFixed(2)+" | Net: $"+net.toFixed(2));
+}
+
+function stats(text){document.getElementById("stats").innerText=text;}
+
+function render(){
+  let html="";
+  trades.forEach((t,i)=>{
+    let dis=t.locked?"disabled":"";
+    let slLoss=calcSL(t.entry,t.sl,t.size);
+    let resultClass=num(t.result)>0?'profit':num(t.result)<0?'loss':'neutral';
+
+    html+=`
+<tr class="${t.locked?"locked":""}">
+<td>${i+1}</td><td>${t.date}</td><td>${t.time}</td>
+
+<td><select ${dis} onchange="trades[${i}].side=this.value;save()">
+<option ${t.side=="LONG"?"selected":""}>LONG</option>
+<option ${t.side=="SHORT"?"selected":""}>SHORT</option>
+</select></td>
+
+<td><select ${dis} onchange="trades[${i}].setup=this.value;save()">
+<option ${t.setup=="Buyers Top"?"selected":""}>Buyers Top</option>
+<option ${t.setup=="Sellers Bottom"?"selected":""}>Sellers Bottom</option>
+</select></td>
+
+<td><input type="text" value="${t.size}" ${dis} onblur="trades[${i}].size=this.value;save()"></td>
+<td><input type="text" value="${t.entry}" ${dis} onblur="trades[${i}].entry=this.value;save()"></td>
+<td><input type="text" value="${t.sl}" ${dis} onblur="trades[${i}].sl=this.value;save()"></td>
+
+<td>${slLoss.toFixed(2)}</td>
+
+<td><select ${dis} onchange="trades[${i}].slHit=this.value;updateSLHit(${i})">
+<option ${t.slHit=="NO"?"selected":""}>NO</option>
+<option ${t.slHit=="YES"?"selected":""}>YES</option>
+</select></td>
+
+<td><input value="${t.result}" class="${resultClass}" ${dis || t.slHit==="YES"?"disabled":""}
+onblur="trades[${i}].result=this.value;save()"></td>
+
+<td>
+<div class="review-wrap" data-fulltext="${t.review.replace(/"/g, '&quot;')}">
+<textarea ${dis} onblur="trades[${i}].review=this.value;save()">${t.review}</textarea>
+</div>
+</td>
+
+<td><button class="lock" onclick="trades[${i}].locked=!trades[${i}].locked;save()">${t.locked?"Unlock":"Lock"}</button></td>
+<td><button class="del" onclick="deleteTrade(${i})">Delete</button></td>
+</tr>`;
+  });
+
+  document.getElementById("journal").innerHTML=html;
+}
+
+render();
+</script>
+
+</body>
+</html>
